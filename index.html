@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Enchanted Quill</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700&family=Italianno&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{
+  width:100%;min-height:100vh;
+  background:url('paper.png') center center / cover fixed;
+  font-family:'Italianno',cursive;
+  overflow-x:hidden;
+}
+.fl{position:fixed;color:#9a7220;opacity:0.22;font-size:26px;line-height:1;pointer-events:none;z-index:1}
+.fl.tl{top:6px;left:10px}.fl.tr{top:6px;right:10px;transform:scaleX(-1)}
+.fl.bl{bottom:72px;left:10px;transform:scaleY(-1)}.fl.br{bottom:72px;right:10px;transform:scale(-1,-1)}
+
+.masthead{position:relative;z-index:2;text-align:center;padding:3.5rem 1rem 1rem}
+.masthead h1{
+  font-family:'Cinzel Decorative',serif;
+  font-size:clamp(14px,1.8vw,19px);
+  color:#6a3e08;letter-spacing:0;font-weight:700;
+}
+
+#writing-area{
+  position:relative;z-index:2;
+  width: clamp(320px, 90%, 600px);
+  max-width:600px;
+  margin:2rem auto 6rem;
+  min-height:calc(100vh - 200px);
+  padding:0 1rem;
+}
+#page{
+  font-family:'Italianno',cursive;font-size:28px;line-height:44px;
+  color:#1e1005;letter-spacing:.02em;word-break:break-word;min-height:200px;
+}
+#page{
+  font-size: clamp(20px, 4vw, 28px);
+  line-height: clamp(34px, 6vw, 44px);
+}
+#page:empty::before{
+  content:'Speak thy incantation, and the quill shall faithfully record...';
+  color:rgba(80,50,10,.28);font-style:italic;pointer-events:none;
+}
+#cursor-anchor{display:inline-block;width:0;height:1em;vertical-align:text-bottom;overflow:visible}
+.ltr{display:inline;animation:bloom .2s ease-out both}
+@keyframes bloom{0%{opacity:0;filter:blur(1.5px)}60%{opacity:.85}100%{opacity:1;filter:none}}
+.interim-ghost{opacity:.26;font-style:italic}
+
+#quill-canvas{
+  position:fixed;pointer-events:none;z-index:100;opacity:0;
+  will-change:left,top,transform;transition:opacity .8s ease;
+}
+#quill-canvas.show{opacity:1}
+
+.bar{
+  position:fixed;bottom:0;left:0;right:0;z-index:50;
+  display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;
+  padding:12px 1rem 28px;
+}
+.btn{
+  font-family:'Cinzel Decorative',serif;font-size:10px;letter-spacing:.12em;
+  padding:8px 16px;border:none;border-radius:2px;cursor:pointer;transition:all .18s;
+}
+.b-red{
+  background:linear-gradient(150deg,#7a1515,#4a0a0a);color:#f0d070;
+  box-shadow:0 0 0 1px #8a1818,0 0 0 3px rgba(50,10,10,.4),0 3px 8px rgba(0,0,0,.3);
+}
+.b-red:hover{background:linear-gradient(150deg,#9a1f1f,#6a1010)}
+.b-drk{
+  background:linear-gradient(150deg,#5a3e10,#3a2806);color:#c09040;
+  box-shadow:0 0 0 1px #6a4e18,0 0 0 3px rgba(20,12,2,.4),0 3px 8px rgba(0,0,0,.25);
+}
+.b-drk:hover{background:linear-gradient(150deg,#7a5618,#4a3408)}
+
+/* recording dot inside speak button */
+.rec-dot{
+  display:inline-block;width:8px;height:8px;border-radius:50%;
+  background:#4caf50;margin-right:6px;vertical-align:middle;
+  box-shadow:0 0 6px rgba(76,175,80,.8);
+  animation:recpulse 1s infinite;
+}
+@keyframes recpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.85)}}
+</style>
+</head>
+<body>
+
+<span class="fl tl">❧</span><span class="fl tr">❧</span>
+<span class="fl bl">❧</span><span class="fl br">❧</span>
+
+<div class="masthead">
+  <h1>✦ Speak — and it shall be written ✦</h1>
+</div>
+
+<div id="writing-area">
+  <div id="page"><span id="cursor-anchor"></span></div>
+</div>
+
+<canvas id="quill-canvas" width="160" height="160"></canvas>
+
+<div class="bar">
+  <button class="btn b-red" id="bspk" onclick="toggleSpeech()">🎙 Speak the Spell</button>
+  <button class="btn b-drk" id="bdemo" onclick="toggleDemo()">✦ Demo</button>
+  <button class="btn b-drk" onclick="clearPage()">⊘ Clear</button>
+</div>
+
+<script>
+function bp(a,b,c,d,t){const m=1-t;return m*m*m*a+3*m*m*t*b+3*m*t*t*c+t*t*t*d}
+
+function drawFeather(cv,seed){
+  const W=cv.width,H=cv.height;
+  const ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,W,H);
+  let s=seed>>>0;
+  function rnd(a,b){s=(s*1664525+1013904223)>>>0;return a+(s/0xffffffff)*(b-a)}
+  const lF=130,lCal=lF*0.075,tip=lF*0.015,bAfter=0.15,bVane=0.30;
+  const dCP1y=rnd(-lF*.05,lF*.05),dCP2y=rnd(-lF*.05,lF*.05);
+  const dBP1y=rnd(lF*.07,lF*.14),dBP2y=rnd(lF*.09,lF*.17);
+  const dTP1y=rnd(lF*.07,lF*.14),dTP2y=rnd(lF*.09,lF*.17);
+  const colorChange=rnd(bVane,0.75);
+  const cBx=0,cBy=0,cP1x=0,cP1y=dCP1y,cP2x=lF,cP2y=dCP2y,cEx=lF,cEy=0;
+  const bBx=lCal,bBy=0,bP1x=lCal,bP1y=dCP1y+dBP1y,bP2x=lF+tip,bP2y=dCP2y+dBP2y,bEx=lF+tip,bEy=0;
+  const tBx=lCal,tBy=0,tP1x=lCal,tP1y=dCP1y-dTP1y,tP2x=lF+tip,tP2y=dCP2y-dTP2y,tEx=lF+tip,tEy=0;
+  const nibLen=lF*0.10,pivotX=nibLen+4,pivotY=H-nibLen-4;
+  ctx.save();ctx.translate(pivotX,pivotY);ctx.rotate(-50*Math.PI/180);
+  let dBX=0,dTX=0,dBY=0,dTY=0;
+  for(let i=bAfter;i<1.0;i+=0.001){
+    const cx=bp(cBx,cP1x,cP2x,cEx,i),cy=bp(cBy,cP1y,cP2y,cEy,i);
+    const bx=bp(bBx,bP1x,bP2x,bEx,i),by=bp(bBy,bP1y,bP2y,bEy,i);
+    const tx=bp(tBx,tP1x,tP2x,tEx,i),ty=bp(tBy,tP1y,tP2y,tEy,i);
+    const rdm=0.92+0.08*i,maxDX=(1-i)*lF*0.035;
+    if(rnd(0,1)>rdm)dBX=rnd(-maxDX,maxDX);
+    if(rnd(0,1)>rdm)dTX=rnd(-maxDX,maxDX);
+    const fuzz=(i<0.3)?(0.3-i)/0.3:0,fz=rnd(lF*0.025,lF*0.05);
+    dBY=fuzz*rnd(-fz,fz);dTY=fuzz*rnd(-fz,fz);
+    let r,g,b,a;
+    if(i<bVane){const k=(i-bAfter)/(bVane-bAfter);r=200;g=172;b=128;a=(0.06+k*0.14)*0.7}
+    else if(i<colorChange){r=185;g=155;b=100;a=0.42}
+    else{const k=(i-colorChange)/(1-colorChange);r=Math.round(185-k*75);g=Math.round(155-k*80);b=Math.round(100-k*60);a=0.50-k*0.12}
+    ctx.strokeStyle=`rgba(${r},${g},${b},${a})`;ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.bezierCurveTo((cx+bx)/2,cy,(cx+bx)/2,by,bx+dBX,by+dBY);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.bezierCurveTo((cx+tx)/2,cy,(cx+tx)/2,ty,tx+dTX,ty+dTY);ctx.stroke();
+  }
+  let ox=bp(cBx,cP1x,cP2x,cEx,0),oy=bp(cBy,cP1y,cP2y,cEy,0);
+  for(let i=0;i<0.75;i+=0.001){
+    const nx=bp(cBx,cP1x,cP2x,cEx,i),ny=bp(cBy,cP1y,cP2y,cEy,i);
+    ctx.strokeStyle='rgba(130,92,38,0.9)';
+    ctx.lineWidth=Math.max(0.1,(0.75-i)/0.75*5.5);ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(nx,ny);ctx.stroke();ox=nx;oy=ny;
+  }
+  ctx.fillStyle='rgba(28,14,3,0.96)';
+  ctx.beginPath();ctx.moveTo(3,0);ctx.quadraticCurveTo(-nibLen*.5,3,-nibLen,0);ctx.quadraticCurveTo(-nibLen*.5,-3,3,0);ctx.fill();
+  ctx.strokeStyle='rgba(55,28,6,0.4)';ctx.lineWidth=0.7;
+  ctx.beginPath();ctx.moveTo(-nibLen*.25,0);ctx.lineTo(-nibLen,0);ctx.stroke();
+  ctx.fillStyle='rgba(4,2,0,0.96)';
+  ctx.beginPath();ctx.ellipse(-nibLen,0,2,1.6,0,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+  return {nibX:pivotX,nibY:pivotY};
+}
+
+const cv=document.getElementById('quill-canvas');
+const page=document.getElementById('page');
+const anchor=document.getElementById('cursor-anchor');
+const bspk=document.getElementById('bspk');
+const bdemo=document.getElementById('bdemo');
+const {nibX:NIB_CX,nibY:NIB_CY}=drawFeather(cv,0xCAFEBABE^2);
+
+// ── physics state ──────────────────────────────────────
+let state='resting';
+let px=0,py=0,pvx=0,pvy=0,pa=0,pav=0;
+let fallPhase=0;
+let writing=false,idleTimer=null;
+let wobT=0,rafId=null;
+
+const REST_X=()=>window.innerWidth*0.55;
+const REST_Y=()=>window.innerHeight*0.50;
+// canvas draws feather at -50deg internally.
+// REST_A=50 → total visual angle = -50+50 = 0° → horizontal, nib points LEFT
+const REST_A=50;
+
+// init after all declarations
+window.addEventListener('load',()=>{
+  px=REST_X(); py=REST_Y(); pa=REST_A;
+  showQuill();
+  rafId=requestAnimationFrame(raf);
+});
+
+function getWritingTarget(){
+  const r=anchor.getBoundingClientRect();
+  // nib is at canvas pixel (pivotX=17, pivotY=144) in 160×160 canvas
+  // canvas center = (80,80). offset from center to nib = (-63, +64)
+  // we want nib at cursor → canvas center = cursor - offset = (r.left+63, mid-64)
+  return{
+    x: r.left + 80,
+    y: (r.top+r.bottom)/2 - 80,
+    angle: 0
+  };
+}
+
+function applyTransform(x,y,a){
+  cv.style.left=(x - cv.width/2)+'px';
+  cv.style.top =(y - cv.height/2)+'px';
+  cv.style.transform=`rotate(${a}deg)`;
+  cv.style.transformOrigin=`50% 50%`;
+}
+
+function raf(){
+  wobT+=0.05;
+
+  if(state==='writing'){
+    const p=getWritingTarget();
+    pvx=pvx*0.60+(p.x-px)*0.22;
+    pvy=pvy*0.60+(p.y-py)*0.22;
+    px+=pvx; py+=pvy;
+    pav=pav*0.68+(p.angle-pa)*0.16; pa+=pav;
+    const sx=Math.sin(wobT*7.1)*.9+Math.sin(wobT*13.6)*.3;
+    const sy=Math.cos(wobT*8.8)*.6;
+    const sa=Math.sin(wobT*9.3)*1.4+Math.cos(wobT*5.8)*.5;
+    applyTransform(px+sx, py+sy, pa+sa);
+
+  } else if(state==='falling'){
+    // 每帧只移动剩余距离的0.5%，比之前慢很多
+    fallPhase+=0.012;
+    const rx=REST_X(), ry=REST_Y();
+    const dx=rx-px, dy=ry-py;
+    px+=dx*0.005;
+    py+=dy*0.005;
+
+    // 角度：±12° 慢速摇摆，让羽毛明显左右晃
+    const sway=Math.sin(fallPhase)*12;
+    pa=REST_A+sway;
+
+    // 横向漂移跟着角度走，倾左就飘左，倾右就飘右
+    const lateralDrift=Math.sin(fallPhase)*18;
+
+    if(Math.abs(dx)<1.5 && Math.abs(dy)<1.5){
+      state='resting';
+      px=rx; py=ry; pa=REST_A;
+    }
+    applyTransform(px+lateralDrift, py, pa);
+
+  } else {
+    // resting：角度锁定，只有纯垂直上下浮动
+    const bob=Math.sin(wobT*0.5)*2.0;
+    applyTransform(px, py+bob, REST_A);
+  }
+
+  rafId=requestAnimationFrame(raf);
+}
+
+
+
+
+function startRaf(){if(!rafId)rafId=requestAnimationFrame(raf)}
+function stopRaf(){if(rafId){cancelAnimationFrame(rafId);rafId=null}}
+
+function showQuill(){cv.classList.add('show')}
+function hideQuill(){cv.classList.remove('show')}
+
+function enterWriting(){
+  state='writing';
+}
+
+function startFall(){
+  state='falling';
+  const dx=REST_X()-px, dy=REST_Y()-py;
+  const dist=Math.max(1,Math.sqrt(dx*dx+dy*dy));
+  pvx=(dx/dist)*0.3;
+  pvy=Math.max(0.2,(dy/dist)*0.5);
+  fallPhase=Math.random()*Math.PI*2;
+}
+
+function onChar(){
+  clearTimeout(idleTimer);
+  if(state!=='writing') enterWriting();
+  idleTimer=setTimeout(()=>{if(state==='writing')startFall();},1800);
+}
+
+function appendChar(ch){
+  const sp=document.createElement('span');sp.className='ltr';sp.textContent=ch;
+  page.insertBefore(sp,anchor);onChar();
+}
+
+// ── Demo with pause ────────────────────────────────────
+let demoRunning=false, demoPaused=false, demoResolve=null;
+
+async function toggleDemo(){
+  if(!demoRunning){
+    // clear page, reset to resting (quill stays visible)
+    demoPaused=false;
+    clearTimeout(idleTimer);
+    while(page.firstChild!==anchor)page.removeChild(page.firstChild);
+    state='resting';
+    px=REST_X();py=REST_Y();pvx=0;pvy=0;pa=REST_A;
+    showQuill();
+    if(!rafId)rafId=requestAnimationFrame(raf);
+    demoRunning=true;
+    bdemo.textContent='⏸ Pause';
+    const text=DEMOS[Math.floor(Math.random()*DEMOS.length)];
+    for(let i=0;i<text.length;i++){
+      // wait if paused
+      while(demoPaused){await sleep(80)}
+      if(!demoRunning)break;
+      appendChar(text[i]);
+      await sleep(46+Math.random()*30);
+    }
+    demoRunning=false;demoPaused=false;
+    bdemo.textContent='✦ Demo';
+  } else if(!demoPaused){
+    // pause
+    demoPaused=true;
+    bdemo.textContent='▶ Resume';
+  } else {
+    // resume
+    demoPaused=false;
+    bdemo.textContent='⏸ Pause';
+  }
+}
+
+const DEMOS=[
+  "In the candlelit halls of Hogwarts, where ancient magic breathes through every stone, the enchanted quill dances upon parchment — recording destinies yet unwritten.",
+  "Alohomora! The great oak door swings open, revealing a chamber where spell-books float and whisper their secrets to those who dare to listen.",
+  "The stars above the Astronomy Tower burned brightly that evening, each one a memory, each one a promise written in silver ink upon the velvet sky.",
+];
+
+function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
+
+function clearPage(){
+  clearTimeout(idleTimer);
+  demoRunning=false;demoPaused=false;bdemo.textContent='✦ Demo';
+  while(page.firstChild!==anchor)page.removeChild(page.firstChild);
+  state='resting';
+  px=REST_X();py=REST_Y();pvx=0;pvy=0;pa=REST_A;
+  showQuill();
+  if(!rafId)rafId=requestAnimationFrame(raf);
+}
+
+function clearPageSilent(){
+  clearTimeout(idleTimer);
+  while(page.firstChild!==anchor)page.removeChild(page.firstChild);
+  state='resting';
+  px=REST_X();py=REST_Y();pvx=0;pvy=0;pa=REST_A;
+  showQuill();
+  if(!rafId)rafId=requestAnimationFrame(raf);
+}
+
+// ── Speech ────────────────────────────────────────────
+let recog=null,listening=false;
+
+function toggleSpeech(){listening?stopSpeech():startSpeech()}
+
+function startSpeech(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){return}
+  recog=new SR();recog.continuous=true;recog.interimResults=true;recog.lang='en-US';
+  let ghost=null;
+  recog.onstart=()=>{
+    listening=true;
+    bspk.innerHTML='<span class="rec-dot"></span>Recording';
+  };
+  recog.onresult=(e)=>{
+    let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      if(e.results[i].isFinal){
+        if(ghost){ghost.remove();ghost=null}
+        e.results[i][0].transcript.split('').forEach(ch=>appendChar(ch));
+      }else interim+=e.results[i][0].transcript;
+    }
+    if(ghost)ghost.remove();
+    if(interim){
+      ghost=document.createElement('span');ghost.className='interim-ghost';
+      ghost.textContent=interim;page.insertBefore(ghost,anchor);onChar();
+    }
+  };
+  recog.onerror=()=>{stopSpeech()};
+  recog.onend=()=>{if(listening)recog.start()};
+  recog.start();
+}
+
+function stopSpeech(){
+  listening=false;if(recog){recog.stop();recog=null}
+  bspk.innerHTML='🎙 Speak the Spell';
+}
+</script>
+</body>
+</html>
